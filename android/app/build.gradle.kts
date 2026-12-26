@@ -1,14 +1,14 @@
 import java.util.Properties
 
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
 // 서명 키 정보: PC에서는 android/keystore.properties (저장소에 올리지 않음), GitHub에서는 Secrets
 val keyProps = Properties().also { props ->
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { props.load(it) }
-}
-
-plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 android {
