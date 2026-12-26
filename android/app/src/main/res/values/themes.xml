@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!--
+      안드로이드 15부터는 앱 화면이 상단바·키보드 밑까지 깔리는 '전체 화면'이 기본이라
+      키보드가 입력칸을 가린다. 이 앱은 예전 방식(키보드가 올라오면 화면이 줄어듦)을 쓴다.
+    -->
+    <style name="Theme.HeyJarvis" parent="Theme.AppCompat.DayNight">
+        <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
+    </style>
+</resources>

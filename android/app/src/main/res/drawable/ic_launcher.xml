@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 간단한 마이크 모양 아이콘 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:fillColor="#1F2A44" android:pathData="M24,0a24,24 0,1 1,0 48a24,24 0,1 1,0 -48z" />
+    <path android:fillColor="#7DD3FC" android:pathData="M20,12a4,4 0,0 1,8 0v12a4,4 0,0 1,-8 0z" />
+    <path android:fillColor="#7DD3FC" android:pathData="M15,22h2.5a6.5,6.5 0,0 0,13 0H33a9,9 0,0 1,-7.75 8.9V35h4.25v2.5h-11V35h4.25v-4.1A9,9 0,0 1,15 22z" />
+</vector>
