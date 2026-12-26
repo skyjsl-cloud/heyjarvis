@@ -1,3 +1,11 @@
+import java.util.Properties
+
+// 서명 키 정보: PC에서는 android/keystore.properties (저장소에 올리지 않음), GitHub에서는 Secrets
+val keyProps = Properties().also { props ->
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { props.load(it) }
+}
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -27,10 +35,6 @@ android {
 
     // 항상 같은 키로 서명해야 새 APK를 지우지 않고 덮어쓸 수 있다 (카카오 키 해시도 바뀌지 않음)
     // 서명 키는 저장소에 올리지 않는다: GitHub에서는 Secrets로 받고, PC에서는 android/keystore.properties 로 읽는다
-    val keyProps = java.util.Properties().apply {
-        val f = rootProject.file("keystore.properties")
-        if (f.exists()) f.inputStream().use { load(it) }
-    }
     val keyPath = System.getenv("KEYSTORE_FILE") ?: keyProps.getProperty("storeFile")
     val keyPass = System.getenv("KEYSTORE_PASSWORD") ?: keyProps.getProperty("password")
     val hasKey = keyPath != null && keyPass != null && file(keyPath).exists()
