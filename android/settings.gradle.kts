@@ -11,7 +11,10 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         // 카카오 SDK (나에게 보내기)
-        maven { url = java.net.URI("https://devrepo.kakao.com/nexus/content/groups/public/") }
+        maven {
+            url = java.net.URI("https://devrepo.kakao.com/nexus/content/groups/public/")
+            content { includeGroup("com.kakao.sdk") }   // 카카오 저장소에는 카카오 SDK만 물어본다
+        }
     }
 }
 
