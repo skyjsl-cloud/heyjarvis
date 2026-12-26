@@ -1,5 +1,7 @@
 # 헤이 자비스 (갤럭시용)
 
+최신 APK: https://github.com/skyjsl-cloud/heyjarvis/releases/tag/latest
+
 "헤이 자비스"라고 부른 뒤 명령을 말하면 앱을 열어 주는 개인용 안드로이드 앱.
 
 - "헤이 자비스… 클로드" → Claude 앱 열고 음성 모드 버튼 누르기
