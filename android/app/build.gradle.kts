@@ -79,4 +79,5 @@ dependencies {
     // 카카오 로그인 + 카카오톡 메시지(나에게 보내기)
     implementation("com.kakao.sdk:v2-user:2.23.3")
     implementation("com.kakao.sdk:v2-talk:2.23.3")
+    implementation("com.google.android.gms:play-services-location:21.3.0")   // 활동 인식(차 탑승 감지)
 }

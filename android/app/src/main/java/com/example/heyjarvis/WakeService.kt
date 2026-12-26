@@ -65,12 +65,20 @@ class WakeService : Service() {
             Log.e(TAG, "모델 불러오기 실패 (assets 폴더의 .onnx 파일 3개 확인)", e)
             showNotification("모델을 불러오지 못했어요")
         }
-        if (DriveMonitor.enabled) drive?.start()
+        setupDrive()
         startWake()
     }
 
     // ───────── 운전할 때만 듣기 ─────────
+    // 평소: 마이크·GPS 끄고 CPU도 재움 → 활동 인식이 "차에 탐"을 알려 주면 GPS로 속도 확인
+    // → 설정 속도를 넘으면 호출어 듣기 → 멈춘 채 정해 둔 시간이 지나면 끄고 다시 절전
     private var drive: DriveMonitor? = null
+    private var arOk = false        // 활동 인식을 쓸 수 있는지 (못 쓰면 GPS로 계속 감지)
+    private var inVehicle = false   // 활동 인식이 "차에 탔다"고 한 상태
+    private val vehicleTimeout = Runnable {
+        // 차에 탔다는데 30분 동안 운전으로 판단되지 않으면 GPS를 끄고 절전으로
+        if (drive?.driving != true) { inVehicle = false; updateGps(); showNotification(statusTitle()) }
+    }
 
     /** 운전 자동 모드가 켜져 있고 지금 운전 중이 아니면 마이크를 쓰지 않고 쉰다 */
     private fun resting() = DriveMonitor.enabled && DriveMonitor.hasPermission(this) && drive?.driving != true
@@ -78,13 +86,60 @@ class WakeService : Service() {
     private fun statusTitle(): String {
         val name = if (customWakeOn) "\"${wakeWords.firstOrNull() ?: "호출어"}\"" else "헤이 자비스"
         return when {
-            !DriveMonitor.enabled -> "$name 대기 중"
-            resting() -> "운전 감지 대기 중 (${DriveMonitor.startKmh}km/h 넘으면 켜짐)"
-            else -> "운전 중 · $name 듣는 중"
+            !resting() && !DriveMonitor.enabled -> "$name 대기 중"
+            !resting() -> "운전 중 · $name 듣는 중"
+            drive?.active == true && arOk -> "차 탑승 감지 · 속도 확인 중"
+            drive?.active == true -> "운전 감지 대기 중 (GPS, ${DriveMonitor.startKmh}km/h 넘으면 켜짐)"
+            else -> "절전 중 · 차에 타면 자동으로 켜져요"
         }
     }
 
+    private fun setupDrive() {
+        if (!DriveMonitor.enabled || !DriveMonitor.hasPermission(this)) {
+            VehicleDetector.stop(this)
+            arOk = false
+            inVehicle = false
+            handler.removeCallbacks(vehicleTimeout)
+            drive?.stop()
+            updateCpuLock()
+            return
+        }
+        VehicleDetector.start(this) { ok ->
+            arOk = ok
+            if (!ok) Log.w(TAG, "활동 인식이 안 돼서 GPS로 계속 감지해요 (배터리를 더 써요)")
+            updateGps()
+            showNotification(statusTitle())
+        }
+        updateGps()
+    }
+
+    private fun gpsWanted() = DriveMonitor.enabled && (!arOk || inVehicle || drive?.driving == true)
+
+    private fun updateGps() {
+        if (gpsWanted()) drive?.start() else drive?.stop()
+        updateCpuLock()
+    }
+
+    /** 듣는 중이거나 GPS를 쓰는 중에만 CPU를 깨워 두고, 절전 중엔 놓아준다 */
+    private fun updateCpuLock() {
+        val lock = cpuLock ?: return
+        val need = !resting() || drive?.active == true
+        if (need && !lock.isHeld) lock.acquire() else if (!need && lock.isHeld) lock.release()
+    }
+
+    /** 활동 인식이 차에 탐(true)/내림(false)을 알려 줌 */
+    fun onVehicle(entered: Boolean) {
+        if (!DriveMonitor.enabled) return
+        handler.removeCallbacks(vehicleTimeout)
+        inVehicle = entered
+        if (entered && drive?.driving != true) handler.postDelayed(vehicleTimeout, 30 * 60_000L)
+        updateGps()
+        showNotification(statusTitle())
+    }
+
     private fun onDrivingChanged(on: Boolean) {
+        handler.removeCallbacks(vehicleTimeout)
+        updateCpuLock()
         showNotification(statusTitle())
         if (on) {
             speakThenListen("운전 중이네요. 자비스 켤게요")   // 안내가 끝나면 듣기 시작
@@ -92,14 +147,19 @@ class WakeService : Service() {
             stopWake()
             recognizer?.cancel()
             beep(ToneGenerator.TONE_PROP_ACK, 200)
+            // 아직 차 안이면(잠깐 정차) 속도 확인은 계속, 30분 지나도 출발 안 하면 절전
+            if (inVehicle) handler.postDelayed(vehicleTimeout, 30 * 60_000L)
+            updateGps()
+            showNotification(statusTitle())
         }
     }
 
     /** 설정 화면에서 운전 자동 모드를 바꿨을 때 */
     private fun applyDrive() {
+        setupDrive()
         showNotification(statusTitle())
-        if (DriveMonitor.enabled) drive?.start() else drive?.stop()
         if (resting()) stopWake() else startWake()
+        updateCpuLock()
     }
 
     private fun showNotification(text: String) {
@@ -493,6 +553,7 @@ class WakeService : Service() {
         recognizer?.destroy()
         stopWake()
         drive?.stop()
+        VehicleDetector.stop(this)
         engine?.close()
         if (cpuLock?.isHeld == true) cpuLock?.release()
         instance = null
@@ -604,11 +665,21 @@ class WakeService : Service() {
         }
 
         /** 설정 화면 상태 줄에 쓸 운전 상태 */
-        fun driveStatus(): String = when {
-            !DriveMonitor.enabled -> "꺼짐"
-            instance?.drive?.driving == true -> "운전 중 (%.0f km/h) · 듣는 중".format(DriveMonitor.lastKmh)
-            instance != null -> "운전 감지 대기 (%.0f km/h, ${DriveMonitor.startKmh}km/h 넘으면 켜짐)".format(DriveMonitor.lastKmh)
-            else -> "켜짐 (3번 버튼으로 대기를 시작해야 동작)"
+        fun driveStatus(): String {
+            val s = instance
+            return when {
+                !DriveMonitor.enabled -> "꺼짐"
+                s == null -> "켜짐 (3번 버튼으로 대기를 시작해야 동작)"
+                s.drive?.driving == true -> "운전 중 (%.0f km/h) · 듣는 중".format(DriveMonitor.lastKmh)
+                s.drive?.active == true -> (if (s.arOk) "차 탑승 감지 · " else "GPS로 감지 중 · ") +
+                    "%.0f km/h (${DriveMonitor.startKmh}km/h 넘으면 켜짐)".format(DriveMonitor.lastKmh)
+                else -> "절전 중 (차에 타면 감지)"
+            }
+        }
+
+        /** 시험용: 차에 탄 것처럼 GPS 속도 확인을 시작 */
+        fun simulateVehicle() {
+            instance?.let { s -> s.handler.post { s.onVehicle(true) } }
         }
 
         fun changeMicMode(mode: Int) {

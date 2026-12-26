@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- 저전력 활동 인식으로 차에 탔는지 감지 -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="com.google.android.gms.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 화면이 꺼져 있어도 듣기를 계속하기 위해 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -79,6 +82,11 @@
             android:name=".WakeService"
             android:exported="false"
             android:foregroundServiceType="microphone|location" />
+
+        <!-- 활동 인식이 보내는 "차에 탐/내림" 소식 받기 -->
+        <receiver
+            android:name=".VehicleReceiver"
+            android:exported="false" />
 
         <service
             android:name=".JarvisAccessibility"

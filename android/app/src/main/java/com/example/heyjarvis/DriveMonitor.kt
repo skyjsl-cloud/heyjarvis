@@ -33,6 +33,7 @@ class DriveMonitor(
 
     var driving = false
         private set
+    val active get() = running
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) = onFix(location)
@@ -70,7 +71,7 @@ class DriveMonitor(
         if (driving) { driving = false; lastKmh = 0f }
     }
 
-    /** 위치 받는 간격 바꾸기: 운전 감지 대기 땐 15초, 운전 중엔 5초 */
+    /** 위치 받는 간격 바꾸기: 속도 확인 중엔 10초, 운전 중엔 5초 */
     private fun request(ms: Long) {
         if (intervalMs == ms) return
         try {
@@ -122,7 +123,7 @@ class DriveMonitor(
     private fun stopAfterMs() = stopMinutes * 60_000L
 
     companion object {
-        const val IDLE_INTERVAL = 15_000L
+        const val IDLE_INTERVAL = 10_000L
         const val DRIVE_INTERVAL = 5_000L
         const val MOVING_KMH = 5f        // 이보다 느리면 "멈춤"으로 본다
         const val DEFAULT_START_KMH = 20

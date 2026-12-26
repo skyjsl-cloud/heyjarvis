@@ -136,9 +136,10 @@ class MainActivity : AppCompatActivity() {
         addTitle("운전할 때만 자동으로 듣기")
         DriveMonitor.load(this)
         box.addView(TextView(this).apply {
-            text = "켜 두면 평소엔 마이크를 쉬다가, GPS 속도가 아래 속도를 넘으면 \"운전 중이네요\" 하고 호출어 듣기를 켜요.\n" +
-                "멈춘 채로 아래 시간이 지나면 다시 꺼요(신호 대기처럼 잠깐 멈춘 건 괜찮아요).\n" +
-                "3번 버튼으로 대기를 시작해 둔 상태여야 하고, 위치 권한이 필요해요. GPS를 쓰니 배터리를 조금 더 써요."
+            text = "켜 두면 평소엔 마이크·GPS를 모두 끄고 절전해요.\n" +
+                "휴대폰 활동 인식이 \"차에 탔다\"고 알려 주면(보통 출발 후 1~2분) GPS로 속도를 보고, 아래 속도를 넘으면 \"운전 중이네요\" 하고 호출어 듣기를 켜요.\n" +
+                "멈춘 채로 아래 시간이 지나면 다시 끄고 절전해요(신호 대기처럼 잠깐 멈춘 건 괜찮아요).\n" +
+                "3번 버튼으로 대기를 시작해 둔 상태여야 하고, 위치·신체 활동 권한이 필요해요."
         })
         val driveCheck = CheckBox(this).apply {
             text = "차가 달리면 자동으로 켜고, 멈추면 끄기"
@@ -163,10 +164,11 @@ class MainActivity : AppCompatActivity() {
             getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(minInput.windowToken, 0)
             val kmh = kmhInput.text.toString().toIntOrNull()?.coerceIn(5, 150) ?: DriveMonitor.DEFAULT_START_KMH
             val minutes = minInput.text.toString().toIntOrNull()?.coerceIn(1, 60) ?: DriveMonitor.DEFAULT_STOP_MINUTES
-            if (driveCheck.isChecked && !DriveMonitor.hasPermission(this)) {
-                ActivityCompat.requestPermissions(this, arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 2)
-                toast("위치 권한을 '앱 사용 중에만 허용'(정확한 위치)으로 허용한 뒤 저장을 한 번 더 눌러 주세요")
+            if (driveCheck.isChecked && (!DriveMonitor.hasPermission(this) || !VehicleDetector.hasPermission(this))) {
+                val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                if (Build.VERSION.SDK_INT >= 29) perms += Manifest.permission.ACTIVITY_RECOGNITION
+                ActivityCompat.requestPermissions(this, perms.toTypedArray(), 2)
+                toast("위치(정확한 위치, 앱 사용 중에만)와 신체 활동 권한을 허용한 뒤 저장을 한 번 더 눌러 주세요")
                 return@addButton
             }
             kmhInput.setText(kmh.toString()); minInput.setText(minutes.toString())
@@ -176,6 +178,12 @@ class MainActivity : AppCompatActivity() {
                 WakeService.instance == null -> "저장했어요. 3번 버튼으로 대기를 시작해 주세요"
                 else -> "${kmh}km/h 넘으면 켜지고, ${minutes}분 멈추면 꺼져요"
             })
+        }
+
+        addButton("시험: 차에 탄 것처럼 속도 확인 시작") {
+            if (WakeService.instance == null || !DriveMonitor.enabled) { toast("운전 자동 모드를 켜고 대기를 시작해 주세요"); return@addButton }
+            WakeService.simulateVehicle()
+            toast("GPS 속도 확인을 시작했어요. 차로 달리면 켜지고, 그대로면 30분 뒤 절전으로 돌아가요")
         }
 
         // ── 마이크 소리 저장 (확인용) ──
