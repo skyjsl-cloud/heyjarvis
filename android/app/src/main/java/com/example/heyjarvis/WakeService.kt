@@ -50,7 +50,9 @@ class WakeService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HeyJarvis:listen")
             .apply { setReferenceCounted(false); acquire() }
         loadWakeSettings(this)
-        showNotification(if (customWakeOn) "\"${wakeWords.firstOrNull() ?: "호출어"}\" 대기 중" else "헤이 자비스 대기 중")
+        DriveMonitor.load(this)
+        drive = DriveMonitor(this) { on -> onDrivingChanged(on) }
+        showNotification(statusTitle())
         getSharedPreferences("settings", MODE_PRIVATE).let {
             micMode = it.getInt("micMode", MIC_DEFAULT)
             threshold = it.getFloat("threshold", threshold)
@@ -63,7 +65,41 @@ class WakeService : Service() {
             Log.e(TAG, "모델 불러오기 실패 (assets 폴더의 .onnx 파일 3개 확인)", e)
             showNotification("모델을 불러오지 못했어요")
         }
+        if (DriveMonitor.enabled) drive?.start()
         startWake()
+    }
+
+    // ───────── 운전할 때만 듣기 ─────────
+    private var drive: DriveMonitor? = null
+
+    /** 운전 자동 모드가 켜져 있고 지금 운전 중이 아니면 마이크를 쓰지 않고 쉰다 */
+    private fun resting() = DriveMonitor.enabled && DriveMonitor.hasPermission(this) && drive?.driving != true
+
+    private fun statusTitle(): String {
+        val name = if (customWakeOn) "\"${wakeWords.firstOrNull() ?: "호출어"}\"" else "헤이 자비스"
+        return when {
+            !DriveMonitor.enabled -> "$name 대기 중"
+            resting() -> "운전 감지 대기 중 (${DriveMonitor.startKmh}km/h 넘으면 켜짐)"
+            else -> "운전 중 · $name 듣는 중"
+        }
+    }
+
+    private fun onDrivingChanged(on: Boolean) {
+        showNotification(statusTitle())
+        if (on) {
+            speakThenListen("운전 중이네요. 자비스 켤게요")   // 안내가 끝나면 듣기 시작
+        } else {
+            stopWake()
+            recognizer?.cancel()
+            beep(ToneGenerator.TONE_PROP_ACK, 200)
+        }
+    }
+
+    /** 설정 화면에서 운전 자동 모드를 바꿨을 때 */
+    private fun applyDrive() {
+        showNotification(statusTitle())
+        if (DriveMonitor.enabled) drive?.start() else drive?.stop()
+        if (resting()) stopWake() else startWake()
     }
 
     private fun showNotification(text: String) {
@@ -71,18 +107,22 @@ class WakeService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(channelId, "호출어 대기", NotificationManager.IMPORTANCE_LOW)
         )
+        var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (DriveMonitor.enabled && DriveMonitor.hasPermission(this) && android.os.Build.VERSION.SDK_INT >= 29)
+            type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
         val notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle(text)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .build()
         ServiceCompat.startForeground(
-            this, 1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            this, 1, notification, type
         )
     }
 
     /** 호출어 대기 시작: 설정에 따라 기본(Hey Jarvis 모델) 또는 직접 정한 호출어(한국어 받아쓰기) */
     fun startWake() {
+        if (resting()) return   // 운전할 때만 듣기: 지금은 쉬는 중
         if (customWakeOn) startCustomWake() else startModelWake()
     }
 
@@ -452,6 +492,7 @@ class WakeService : Service() {
         tts?.shutdown()
         recognizer?.destroy()
         stopWake()
+        drive?.stop()
         engine?.close()
         if (cpuLock?.isHeld == true) cpuLock?.release()
         instance = null
@@ -551,9 +592,23 @@ class WakeService : Service() {
             instance?.let { s ->
                 s.handler.post {
                     s.stopWake(); s.startWake()
-                    s.showNotification(if (on) "\"${wakeWords.firstOrNull() ?: "호출어"}\" 대기 중" else "헤이 자비스 대기 중")
+                    s.showNotification(s.statusTitle())
                 }
             }
+        }
+
+        /** 운전 자동 모드 저장하고, 서비스가 돌고 있으면 바로 반영 */
+        fun applyDriveSettings(ctx: android.content.Context, on: Boolean, kmh: Int, minutes: Int) {
+            DriveMonitor.save(ctx, on, kmh, minutes)
+            instance?.let { s -> s.handler.post { s.applyDrive() } }
+        }
+
+        /** 설정 화면 상태 줄에 쓸 운전 상태 */
+        fun driveStatus(): String = when {
+            !DriveMonitor.enabled -> "꺼짐"
+            instance?.drive?.driving == true -> "운전 중 (%.0f km/h) · 듣는 중".format(DriveMonitor.lastKmh)
+            instance != null -> "운전 감지 대기 (%.0f km/h, ${DriveMonitor.startKmh}km/h 넘으면 켜짐)".format(DriveMonitor.lastKmh)
+            else -> "켜짐 (3번 버튼으로 대기를 시작해야 동작)"
         }
 
         fun changeMicMode(mode: Int) {

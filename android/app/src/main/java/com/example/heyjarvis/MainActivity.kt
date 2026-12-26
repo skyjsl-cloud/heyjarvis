@@ -132,6 +132,52 @@ class MainActivity : AppCompatActivity() {
             toast(if (customWakeCheck.isChecked) "이제 \"${words.first()}\"(으)로 불러 보세요" else "기본 \"Hey Jarvis\"로 돌아갔어요")
         }
 
+        // ── 운전할 때만 듣기 ──
+        addTitle("운전할 때만 자동으로 듣기")
+        DriveMonitor.load(this)
+        box.addView(TextView(this).apply {
+            text = "켜 두면 평소엔 마이크를 쉬다가, GPS 속도가 아래 속도를 넘으면 \"운전 중이네요\" 하고 호출어 듣기를 켜요.\n" +
+                "멈춘 채로 아래 시간이 지나면 다시 꺼요(신호 대기처럼 잠깐 멈춘 건 괜찮아요).\n" +
+                "3번 버튼으로 대기를 시작해 둔 상태여야 하고, 위치 권한이 필요해요. GPS를 쓰니 배터리를 조금 더 써요."
+        })
+        val driveCheck = CheckBox(this).apply {
+            text = "차가 달리면 자동으로 켜고, 멈추면 끄기"
+            isChecked = DriveMonitor.enabled
+        }
+        box.addView(driveCheck)
+        val kmhInput = EditText(this).apply {
+            hint = "켜질 속도 (km/h)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(DriveMonitor.startKmh.toString())
+        }
+        box.addView(TextView(this).apply { text = "켜질 속도 (km/h)" })
+        box.addView(kmhInput)
+        val minInput = EditText(this).apply {
+            hint = "멈춘 뒤 꺼질 시간 (분)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(DriveMonitor.stopMinutes.toString())
+        }
+        box.addView(TextView(this).apply { text = "멈춘 뒤 꺼질 시간 (분)" })
+        box.addView(minInput)
+        addButton("운전 설정 저장") {
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(minInput.windowToken, 0)
+            val kmh = kmhInput.text.toString().toIntOrNull()?.coerceIn(5, 150) ?: DriveMonitor.DEFAULT_START_KMH
+            val minutes = minInput.text.toString().toIntOrNull()?.coerceIn(1, 60) ?: DriveMonitor.DEFAULT_STOP_MINUTES
+            if (driveCheck.isChecked && !DriveMonitor.hasPermission(this)) {
+                ActivityCompat.requestPermissions(this, arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 2)
+                toast("위치 권한을 '앱 사용 중에만 허용'(정확한 위치)으로 허용한 뒤 저장을 한 번 더 눌러 주세요")
+                return@addButton
+            }
+            kmhInput.setText(kmh.toString()); minInput.setText(minutes.toString())
+            WakeService.applyDriveSettings(this, driveCheck.isChecked, kmh, minutes)
+            toast(when {
+                !driveCheck.isChecked -> "운전 자동 모드를 껐어요. 계속 들어요"
+                WakeService.instance == null -> "저장했어요. 3번 버튼으로 대기를 시작해 주세요"
+                else -> "${kmh}km/h 넘으면 켜지고, ${minutes}분 멈추면 꺼져요"
+            })
+        }
+
         // ── 마이크 소리 저장 (확인용) ──
         addButton("최근 5초 마이크 소리를 다운로드 폴더에 저장") {
             if (Build.VERSION.SDK_INT < 29) { toast("안드로이드 10 이상에서만 돼요"); return@addButton }
@@ -359,7 +405,7 @@ class MainActivity : AppCompatActivity() {
             val service = if (WakeService.instance != null) "대기 중" else "꺼짐"
             val a11y = if (JarvisAccessibility.instance != null) "켜짐" else "꺼짐 (2번 버튼)"
             val wakeName = if (WakeService.customWakeOn) "직접 정한 호출어: ${WakeService.wakeWords.joinToString(", ")}" else "Hey Jarvis (기본)"
-            statusText.text = "호출어 대기: $service\n지금 호출어: $wakeName\n접근성 서비스: $a11y\n" +
+            statusText.text = "호출어 대기: $service\n지금 호출어: $wakeName\n운전 자동: ${WakeService.driveStatus()}\n접근성 서비스: $a11y\n" +
                 (if (WakeService.selfTestScore >= 0f)
                     "자체 시험 점수: %.3f (%s)\n".format(WakeService.selfTestScore,
                         if (WakeService.selfTestScore >= 0.5f) "계산 정상" else "계산 이상") else "") +
